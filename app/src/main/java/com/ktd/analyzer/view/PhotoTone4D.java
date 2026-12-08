@@ -1,20 +1,14 @@
 package com.ktd.analyzer.view;
 
-/** Automatic display-only photographic tone mapping. Not material identification. */
+/** Palette-preserving photographic base; sign and amplitude stay display-only. */
 final class PhotoTone4D {
     private PhotoTone4D() {}
-    private static float clamp(float x){return Math.max(0f,Math.min(1f,x));}
+    private static float clamp(float x){return Float.isFinite(x)?Math.max(0f,Math.min(1f,x)):0f;}
     private static float mix(float a,float b,float t){return a+(b-a)*t;}
     static float[] color(float signed,float r,float g,float b){
-        if(!Float.isFinite(signed))signed=0f;
-        float a=clamp(Math.abs(signed));
-        float t=a*a*(3f-2f*a);
-        // Warm neutral earth -> cool negative or warm positive relief tone.
-        // The selected analysis palette remains a significant part of the color.
-        float nr=mix(.47f,signed<0?.28f:.76f,t);
-        float ng=mix(.35f,signed<0?.40f:.37f,t);
-        float nb=mix(.24f,signed<0?.54f:.22f,t);
-        float weight=.38f+.12f*t;
-        return new float[]{clamp(mix(r,nr,weight)),clamp(mix(g,ng,weight)),clamp(mix(b,nb,weight))};
+        float a=clamp(Math.abs(signed)),t=a*a*(3f-2f*a);
+        // Retain every chosen palette's hue: neutralize only low-amplitude signal slightly.
+        float weight=.16f*(1f-t);float lum=.2126f*r+.7152f*g+.0722f*b;
+        return new float[]{clamp(mix(r,lum,weight)),clamp(mix(g,lum,weight)),clamp(mix(b,lum,weight))};
     }
 }

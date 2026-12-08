@@ -94,39 +94,39 @@ public final class ProSurfaceGLView extends GLSurfaceView {
     private static final class SurfaceRenderer implements GLSurfaceView.Renderer{
         volatile ScanData data; volatile int palette=0,mode=ADVANCED; volatile boolean dirty=true;
         volatile boolean smoothing=true,showWireframe=true;
-        volatile float yaw=-34,pitch=42,zoom=1,panX=0,panY=0,depthSliceMeters=0f,displayRange=5f;
+        volatile float yaw=-34,pitch=42,zoom=1.18f,panX=0,panY=0,depthSliceMeters=0f,displayRange=5f;
         volatile float modelDepthMeters=Float.NaN,modelAxisMeters=Float.NaN,displayGain=1f;
         private final Context ctx;
-        private int width=1,height=1,program,posLoc,normLoc,colorLoc,mvpLoc,modelLoc;
-        private FloatBuffer triPos,triNorm,triColor,linePos; private int triCount,lineCount;
+        private int width=1,height=1,program,posLoc,normLoc,colorLoc,mvpLoc,modelLoc,signalLoc,photoLoc,photoTexture;
+        private FloatBuffer triPos,triNorm,triColor,triSignal,linePos; private int triCount,lineCount;
         private final float[] proj=new float[16],view=new float[16],model=new float[16],mv=new float[16],mvp=new float[16];
 
         SurfaceRenderer(Context c){ctx=c.getApplicationContext();}
         @Override public void onSurfaceCreated(GL10 gl,EGLConfig cfg){
             GLES20.glClearColor(.018f,.035f,.05f,1f);GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_BLEND);GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
-            program=createProgram(VS,FS);posLoc=GLES20.glGetAttribLocation(program,"aPos");normLoc=GLES20.glGetAttribLocation(program,"aNorm");colorLoc=GLES20.glGetAttribLocation(program,"aColor");mvpLoc=GLES20.glGetUniformLocation(program,"uMVP");modelLoc=GLES20.glGetUniformLocation(program,"uModel");
+            program=PhotoMaterialGL.program();photoTexture=PhotoMaterialGL.createTexture();posLoc=GLES20.glGetAttribLocation(program,"aPos");normLoc=GLES20.glGetAttribLocation(program,"aNorm");colorLoc=GLES20.glGetAttribLocation(program,"aColor");mvpLoc=GLES20.glGetUniformLocation(program,"uMVP");modelLoc=GLES20.glGetUniformLocation(program,"uModel");signalLoc=GLES20.glGetAttribLocation(program,"aSignal");photoLoc=GLES20.glGetUniformLocation(program,"uPhoto");
         }
         @Override public void onSurfaceChanged(GL10 gl,int w,int h){width=Math.max(1,w);height=Math.max(1,h);GLES20.glViewport(0,0,width,height);}
         @Override public void onDrawFrame(GL10 gl){
-            if(dirty){buildMesh();dirty=false;}
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);GLES20.glUseProgram(program);
+            if(dirty){dirty=false;buildMesh();}
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);if(program==0)return;GLES20.glUseProgram(program);PhotoMaterialGL.bind(program,photoTexture);
             float aspect=width/(float)Math.max(1,height);float camera=AxisOverlayView.cameraDistanceFor(data,false,displayRange);float far=Math.max(120f,camera+AxisOverlayView.depthExtentFor(data,displayRange)*4f+20f);Matrix.perspectiveM(proj,0,40f,aspect,.08f,far);Matrix.setLookAtM(view,0,0,0,camera,0,0,0,0,1,0);Matrix.translateM(view,0,panX,panY,AxisOverlayView.depthExtentFor(data,displayRange)*.36f);Matrix.setIdentityM(model,0);Matrix.rotateM(model,0,pitch,1,0,0);Matrix.rotateM(model,0,yaw,0,1,0);Matrix.scaleM(model,0,zoom,zoom,zoom);Matrix.multiplyMM(mv,0,view,0,model,0);Matrix.multiplyMM(mvp,0,proj,0,mv,0);
             GLES20.glUniformMatrix4fv(mvpLoc,1,false,mvp,0);GLES20.glUniformMatrix4fv(modelLoc,1,false,model,0);
             if(triPos!=null&&triCount>0)drawTriangles(); if(linePos!=null&&lineCount>0&&mode!=CONTOUR&&showWireframe)drawLines();
         }
         private void drawTriangles(){
-            triPos.position(0);triNorm.position(0);triColor.position(0);
+            triPos.position(0);triNorm.position(0);triColor.position(0);GLES20.glUniform1f(photoLoc,mode==CONTOUR?0f:1f);if(signalLoc>=0){triSignal.position(0);GLES20.glEnableVertexAttribArray(signalLoc);GLES20.glVertexAttribPointer(signalLoc,1,GLES20.GL_FLOAT,false,0,triSignal);}
             GLES20.glEnableVertexAttribArray(posLoc);GLES20.glEnableVertexAttribArray(normLoc);GLES20.glEnableVertexAttribArray(colorLoc);
             GLES20.glVertexAttribPointer(posLoc,3,GLES20.GL_FLOAT,false,0,triPos);GLES20.glVertexAttribPointer(normLoc,3,GLES20.GL_FLOAT,false,0,triNorm);GLES20.glVertexAttribPointer(colorLoc,4,GLES20.GL_FLOAT,false,0,triColor);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,triCount);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,triCount);if(signalLoc>=0)GLES20.glDisableVertexAttribArray(signalLoc);
             GLES20.glDisableVertexAttribArray(posLoc);GLES20.glDisableVertexAttribArray(normLoc);GLES20.glDisableVertexAttribArray(colorLoc);
         }
         private void drawLines(){
-            linePos.position(0);GLES20.glEnableVertexAttribArray(posLoc);GLES20.glVertexAttribPointer(posLoc,3,GLES20.GL_FLOAT,false,0,linePos);GLES20.glDisableVertexAttribArray(normLoc);GLES20.glDisableVertexAttribArray(colorLoc);GLES20.glVertexAttrib3f(normLoc,0,0,1);GLES20.glVertexAttrib4f(colorLoc,.78f,.88f,.93f,.34f);GLES20.glLineWidth(1f);GLES20.glDrawArrays(GLES20.GL_LINES,0,lineCount);GLES20.glDisableVertexAttribArray(posLoc);
+            GLES20.glUniform1f(photoLoc,0f);linePos.position(0);GLES20.glEnableVertexAttribArray(posLoc);GLES20.glVertexAttribPointer(posLoc,3,GLES20.GL_FLOAT,false,0,linePos);GLES20.glDisableVertexAttribArray(normLoc);GLES20.glDisableVertexAttribArray(colorLoc);GLES20.glVertexAttrib3f(normLoc,0,0,1);GLES20.glVertexAttrib4f(colorLoc,.78f,.88f,.93f,.34f);GLES20.glLineWidth(1f);GLES20.glDrawArrays(GLES20.GL_LINES,0,lineCount);GLES20.glDisableVertexAttribArray(posLoc);
         }
         private void buildMesh(){
-            ScanData d=data;if(d==null||d.count==0){triPos=triNorm=triColor=linePos=null;triCount=lineCount=0;return;}
-            DenseField f=DenseField.from(d,68,smoothing);int W=f.w,H=f.h;float scale=ColorMaps.sharedPalette(palette)?d.crowColorSpan():Math.max(12f,f.robustAbs);
+            ScanData d=data;if(d==null||d.count==0){triPos=triNorm=triColor=triSignal=linePos=null;triCount=lineCount=0;return;}
+            DenseField f=DenseField.from(d,96,smoothing);int W=f.w,H=f.h;float scale=ColorMaps.sharedPalette(palette)?d.crowColorSpan():Math.max(12f,f.robustAbs);
             float[] z=new float[W*H];
             float maxDepth=Math.max(.05f,f.maxDepth);
             boolean depthAvailable=d.hasDepthData();
@@ -146,15 +146,15 @@ public final class ProSurfaceGLView extends GLSurfaceView {
                 z[i]=depthAvailable?(baseZ+relief):(modelReady ? -zExtent*clamp(modelDepthMeters/modelAxisMeters,0f,1f)+relief : clamp(f.value[i]/scale,-1.15f,1.15f)*.44f*gain);
             }
             float[] nx=new float[W*H],ny=new float[W*H],nz=new float[W*H];
-            for(int y=0;y<H;y++)for(int x=0;x<W;x++){int i=y*W+x;if(!f.valid[i]){nz[i]=1;continue;}float zl=z[y*W+Math.max(0,x-1)],zr=z[y*W+Math.min(W-1,x+1)],zu=z[Math.max(0,y-1)*W+x],zd=z[Math.min(H-1,y+1)*W+x];float dx=(zr-zl)*.5f,dy=(zd-zu)*.5f;float ax=-dx*18f,ay=dy*18f,az=1f;float len=(float)Math.sqrt(ax*ax+ay*ay+az*az);nx[i]=ax/len;ny[i]=ay/len;nz[i]=az/len;}
-            ArrayList<Float> p=new ArrayList<>(),n=new ArrayList<>(),c=new ArrayList<>(),lines=new ArrayList<>();
+            for(int y=0;y<H;y++)for(int x=0;x<W;x++){int i=y*W+x;if(!f.valid[i]){nz[i]=1;continue;}float zl=z[y*W+Math.max(0,x-1)],zr=z[y*W+Math.min(W-1,x+1)],zu=z[Math.max(0,y-1)*W+x],zd=z[Math.min(H-1,y+1)*W+x];float dx=(zr-zl)/Math.max(.0001f,2.44f*(Math.min(W-1,x+1)-Math.max(0,x-1))/(W-1f)),dy=(zd-zu)/Math.max(.0001f,2.04f*(Math.min(H-1,y+1)-Math.max(0,y-1))/(H-1f));float ax=-dx,ay=dy,az=1f;float len=(float)Math.sqrt(ax*ax+ay*ay+az*az);nx[i]=ax/len;ny[i]=ay/len;nz[i]=az/len;}
+            ArrayList<Float> p=new ArrayList<>(),n=new ArrayList<>(),c=new ArrayList<>(),signals=new ArrayList<>(),lines=new ArrayList<>();
             float focusDepth=modelReady?0f:Math.max(0f,Math.min(maxDepth,depthSliceMeters));
             float band=Math.max(.25f,Math.min(Math.max(.45f,maxDepth*.22f),Math.max(d.stepCm/100f,maxDepth*.32f)));
             for(int y=0;y<H-1;y++)for(int x=0;x<W-1;x++){
                 int a=y*W+x,b=a+1,d0=(y+1)*W+x,e=d0+1;
                 if(!(f.valid[a]&&f.valid[b]&&f.valid[d0]&&f.valid[e]))continue;
-                if(passDepthSlice(f,focusDepth,band,a,b,e))addTri(p,n,c,f,z,nx,ny,nz,W,H,a,b,e,scale);
-                if(passDepthSlice(f,focusDepth,band,a,e,d0))addTri(p,n,c,f,z,nx,ny,nz,W,H,a,e,d0,scale);
+                if(passDepthSlice(f,focusDepth,band,a,b,e))addTri(p,n,c,signals,f,z,nx,ny,nz,W,H,a,b,e,scale);
+                if(passDepthSlice(f,focusDepth,band,a,e,d0))addTri(p,n,c,signals,f,z,nx,ny,nz,W,H,a,e,d0,scale);
             }
             int step=Math.max(2,W/16);
             for(int y=0;y<H;y+=step)for(int x=0;x<W-1;x++){
@@ -169,7 +169,7 @@ public final class ProSurfaceGLView extends GLSurfaceView {
                     addLine(lines,posX(x,W),posY(y,H),z[a],posX(x,W),posY(y+1,H),z[b]);
                 }
             }
-            triPos=buffer(p);triNorm=buffer(n);triColor=buffer(c);linePos=buffer(lines);triCount=p.size()/3;lineCount=lines.size()/3;
+            triPos=buffer(p);triNorm=buffer(n);triColor=buffer(c);triSignal=buffer(signals);linePos=buffer(lines);triCount=p.size()/3;lineCount=lines.size()/3;
         }
         private static boolean passDepthSlice(DenseField f,float focusDepth,float band,int... ids){
             if(f==null||ids==null||ids.length==0)return false;
@@ -184,12 +184,9 @@ public final class ProSurfaceGLView extends GLSurfaceView {
             float avg=sum/n;
             return Math.abs(avg-focusDepth)<=band;
         }
-        private void addTri(ArrayList<Float> p,ArrayList<Float> n,ArrayList<Float> c,DenseField f,float[] z,float[] nx,float[] ny,float[] nz,int W,int H,int ia,int ib,int ic,float scale){addV(p,n,c,f,z,nx,ny,nz,W,H,ia,scale);addV(p,n,c,f,z,nx,ny,nz,W,H,ib,scale);addV(p,n,c,f,z,nx,ny,nz,W,H,ic,scale);}
-        private void addV(ArrayList<Float> p,ArrayList<Float> n,ArrayList<Float> c,DenseField f,float[] z,float[] nx,float[] ny,float[] nz,int W,int H,int i,float scale){int y=i/W,x=i%W;p.add(posX(x,W));p.add(posY(y,H));p.add(z[i]);n.add(nx[i]);n.add(ny[i]);n.add(nz[i]);int col=ColorMaps.color(palette,f.value[i],palette==13?120f:scale);c.add(Color.red(col)/255f);c.add(Color.green(col)/255f);c.add(Color.blue(col)/255f);float pa=Color.alpha(col)/255f;c.add(pa*(mode==CONTOUR?.98f:.96f));}
+        private void addTri(ArrayList<Float> p,ArrayList<Float> n,ArrayList<Float> c,ArrayList<Float> signals,DenseField f,float[] z,float[] nx,float[] ny,float[] nz,int W,int H,int ia,int ib,int ic,float scale){addV(p,n,c,signals,f,z,nx,ny,nz,W,H,ia,scale);addV(p,n,c,signals,f,z,nx,ny,nz,W,H,ib,scale);addV(p,n,c,signals,f,z,nx,ny,nz,W,H,ic,scale);}
+        private void addV(ArrayList<Float> p,ArrayList<Float> n,ArrayList<Float> c,ArrayList<Float> signals,DenseField f,float[] z,float[] nx,float[] ny,float[] nz,int W,int H,int i,float scale){int y=i/W,x=i%W;p.add(posX(x,W));p.add(posY(y,H));p.add(z[i]);n.add(nx[i]);n.add(ny[i]);n.add(nz[i]);int col=ColorMaps.color(palette,f.value[i],palette==13?120f:scale);float signed=clamp(f.value[i]/Math.max(1f,palette==13?120f:scale),-1f,1f);signals.add(signed);float[] rgb=mode==CONTOUR?new float[]{Color.red(col)/255f,Color.green(col)/255f,Color.blue(col)/255f}:PhotoTone4D.color(signed,Color.red(col)/255f,Color.green(col)/255f,Color.blue(col)/255f);c.add(rgb[0]);c.add(rgb[1]);c.add(rgb[2]);float pa=Color.alpha(col)/255f;c.add(pa*(mode==CONTOUR?.98f:.96f));}
         private static float posX(int x,int W){return -1.22f+2.44f*x/Math.max(1f,W-1f);}private static float posY(int y,int H){return 1.02f-2.04f*y/Math.max(1f,H-1f);}private static void addLine(ArrayList<Float>a,float x0,float y0,float z0,float x1,float y1,float z1){a.add(x0);a.add(y0);a.add(z0+.006f);a.add(x1);a.add(y1);a.add(z1+.006f);}private static float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
         private static FloatBuffer buffer(ArrayList<Float>a){ByteBuffer b=ByteBuffer.allocateDirect(a.size()*4).order(ByteOrder.nativeOrder());FloatBuffer f=b.asFloatBuffer();for(Float v:a)f.put(v);f.position(0);return f;}
-        private static int shader(int type,String src){int s=GLES20.glCreateShader(type);GLES20.glShaderSource(s,src);GLES20.glCompileShader(s);return s;}private static int createProgram(String vs,String fs){int v=shader(GLES20.GL_VERTEX_SHADER,vs),f=shader(GLES20.GL_FRAGMENT_SHADER,fs),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,v);GLES20.glAttachShader(p,f);GLES20.glLinkProgram(p);return p;}
-        private static final String VS="attribute vec3 aPos;attribute vec3 aNorm;attribute vec4 aColor;uniform mat4 uMVP;uniform mat4 uModel;varying vec3 vN;varying vec4 vC;varying vec3 vP;void main(){vec4 wp=uModel*vec4(aPos,1.0);vP=wp.xyz;vN=normalize(mat3(uModel)*aNorm);vC=aColor;gl_Position=uMVP*vec4(aPos,1.0);}";
-        private static final String FS="precision mediump float;varying vec3 vN;varying vec4 vC;varying vec3 vP;void main(){vec3 L=normalize(vec3(-0.35,0.55,0.78));vec3 V=normalize(vec3(0.0,0.0,1.0));float diff=max(dot(normalize(vN),L),0.0);float spec=pow(max(dot(reflect(-L,normalize(vN)),V),0.0),20.0);float light=0.34+0.72*diff+0.20*spec;gl_FragColor=vec4(vC.rgb*light,vC.a);}";
     }
 }

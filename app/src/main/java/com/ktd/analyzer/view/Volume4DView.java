@@ -91,18 +91,18 @@ public final class Volume4DView extends GLSurfaceView {
     private static float wrap(float v){v%=360f;if(v>180f)v-=360f;if(v<-180f)v+=360f;return v;}
 
     private static final class Renderer4D implements GLSurfaceView.Renderer{
-        volatile ScanData data;volatile int palette=0;volatile boolean dirty=true;volatile float yaw=-28,pitch=25,zoom=1,panX=0,panY=0;
+        volatile ScanData data;volatile int palette=0;volatile boolean dirty=true;volatile float yaw=-28,pitch=25,zoom=1.18f,panX=0,panY=0;
         volatile boolean smoothing=true,showWireframe=true;
         volatile float threshold=.35f,spread=1.0f,depthFocusMeters=0f,displayRange=5f;volatile int layers=2;
         volatile float groundOpacity=.10f,sharpness=1.50f;
         volatile float modelDepthMeters=Float.NaN,modelAxisMeters=Float.NaN;
-        private int width=1,height=1,program,posLoc,normLoc,colorLoc,mvpLoc,modelLoc,signalLoc,photoLoc;
+        private int width=1,height=1,program,posLoc,normLoc,colorLoc,mvpLoc,modelLoc,signalLoc,photoLoc,photoTexture;
         private final float[] proj=new float[16],view=new float[16],model=new float[16],mv=new float[16],mvp=new float[16];
         private Mesh[] meshes=new Mesh[0];private Mesh groundShell;private FloatBuffer box,innerGrid;private int boxCount,gridCount;
 
-        @Override public void onSurfaceCreated(GL10 gl,EGLConfig cfg){GLES20.glClearColor(.016f,.032f,.045f,1);GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_BLEND);program=createProgram(VS,FS);posLoc=GLES20.glGetAttribLocation(program,"aPos");normLoc=GLES20.glGetAttribLocation(program,"aNorm");colorLoc=GLES20.glGetAttribLocation(program,"aColor");mvpLoc=GLES20.glGetUniformLocation(program,"uMVP");modelLoc=GLES20.glGetUniformLocation(program,"uModel");signalLoc=GLES20.glGetAttribLocation(program,"aSignal");photoLoc=GLES20.glGetUniformLocation(program,"uPhoto");buildBox(.62f);}
+        @Override public void onSurfaceCreated(GL10 gl,EGLConfig cfg){GLES20.glClearColor(.016f,.032f,.045f,1);GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_BLEND);program=PhotoMaterialGL.program();photoTexture=PhotoMaterialGL.createTexture();posLoc=GLES20.glGetAttribLocation(program,"aPos");normLoc=GLES20.glGetAttribLocation(program,"aNorm");colorLoc=GLES20.glGetAttribLocation(program,"aColor");mvpLoc=GLES20.glGetUniformLocation(program,"uMVP");modelLoc=GLES20.glGetUniformLocation(program,"uModel");signalLoc=GLES20.glGetAttribLocation(program,"aSignal");photoLoc=GLES20.glGetUniformLocation(program,"uPhoto");buildBox(.62f);}
         @Override public void onSurfaceChanged(GL10 gl,int w,int h){width=Math.max(1,w);height=Math.max(1,h);GLES20.glViewport(0,0,width,height);}
-        @Override public void onDrawFrame(GL10 gl){if(dirty){buildMeshes();dirty=false;}GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);GLES20.glUseProgram(program);float aspect=width/(float)Math.max(1,height);float camera=AxisOverlayView.cameraDistanceFor(data,true,displayRange);float far=Math.max(80f,camera+AxisOverlayView.volumeExtentFor(data,displayRange)*4f+12f);Matrix.perspectiveM(proj,0,42f,aspect,.08f,far);Matrix.setLookAtM(view,0,0,0,camera,0,0,0,0,1,0);Matrix.translateM(view,0,panX,panY,AxisOverlayView.volumeExtentFor(data,displayRange)*.36f);Matrix.setIdentityM(model,0);Matrix.rotateM(model,0,pitch,1,0,0);Matrix.rotateM(model,0,yaw,0,1,0);Matrix.scaleM(model,0,zoom,zoom,zoom);Matrix.multiplyMM(mv,0,view,0,model,0);Matrix.multiplyMM(mvp,0,proj,0,mv,0);GLES20.glUniformMatrix4fv(mvpLoc,1,false,mvp,0);GLES20.glUniformMatrix4fv(modelLoc,1,false,model,0);
+        @Override public void onDrawFrame(GL10 gl){if(dirty){dirty=false;buildMeshes();}GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);if(program==0)return;GLES20.glUseProgram(program);PhotoMaterialGL.bind(program,photoTexture);float aspect=width/(float)Math.max(1,height);float camera=AxisOverlayView.cameraDistanceFor(data,true,displayRange);float far=Math.max(80f,camera+AxisOverlayView.volumeExtentFor(data,displayRange)*4f+12f);Matrix.perspectiveM(proj,0,42f,aspect,.08f,far);Matrix.setLookAtM(view,0,0,0,camera,0,0,0,0,1,0);Matrix.translateM(view,0,panX,panY,AxisOverlayView.volumeExtentFor(data,displayRange)*.36f);Matrix.setIdentityM(model,0);Matrix.rotateM(model,0,pitch,1,0,0);Matrix.rotateM(model,0,yaw,0,1,0);Matrix.scaleM(model,0,zoom,zoom,zoom);Matrix.multiplyMM(mv,0,view,0,model,0);Matrix.multiplyMM(mvp,0,proj,0,mv,0);GLES20.glUniformMatrix4fv(mvpLoc,1,false,mvp,0);GLES20.glUniformMatrix4fv(modelLoc,1,false,model,0);
             // İç çekirdek önce opak; dış izoyüzeyler ve doğal zemin sonra saydam.
             GLES20.glDisable(GLES20.GL_BLEND);
             GLES20.glDepthMask(true);
@@ -116,7 +116,7 @@ public final class Volume4DView extends GLSurfaceView {
             GLES20.glDisable(GLES20.GL_BLEND);
             GLES20.glUniform1f(photoLoc,0f);if(showWireframe){drawInnerGrid();drawBox();}}
 
-        private void drawMesh(Mesh m){if(m==null||m.count==0)return;m.pos.position(0);m.norm.position(0);m.col.position(0);GLES20.glUniform1f(photoLoc,m.signal==null?2f:1f);if(m.signal!=null){m.signal.position(0);GLES20.glEnableVertexAttribArray(signalLoc);GLES20.glVertexAttribPointer(signalLoc,1,GLES20.GL_FLOAT,false,0,m.signal);}else{GLES20.glDisableVertexAttribArray(signalLoc);GLES20.glVertexAttrib1f(signalLoc,0f);}GLES20.glEnableVertexAttribArray(posLoc);GLES20.glEnableVertexAttribArray(normLoc);GLES20.glEnableVertexAttribArray(colorLoc);GLES20.glVertexAttribPointer(posLoc,3,GLES20.GL_FLOAT,false,0,m.pos);GLES20.glVertexAttribPointer(normLoc,3,GLES20.GL_FLOAT,false,0,m.norm);GLES20.glVertexAttribPointer(colorLoc,4,GLES20.GL_FLOAT,false,0,m.col);GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,m.count);GLES20.glDisableVertexAttribArray(signalLoc);GLES20.glDisableVertexAttribArray(posLoc);GLES20.glDisableVertexAttribArray(normLoc);GLES20.glDisableVertexAttribArray(colorLoc);}
+        private void drawMesh(Mesh m){if(m==null||m.count==0)return;m.pos.position(0);m.norm.position(0);m.col.position(0);GLES20.glUniform1f(photoLoc,m.signal==null?2f:1f);if(signalLoc>=0 && m.signal!=null){m.signal.position(0);GLES20.glEnableVertexAttribArray(signalLoc);GLES20.glVertexAttribPointer(signalLoc,1,GLES20.GL_FLOAT,false,0,m.signal);}else if(signalLoc>=0){GLES20.glDisableVertexAttribArray(signalLoc);GLES20.glVertexAttrib1f(signalLoc,0f);}GLES20.glEnableVertexAttribArray(posLoc);GLES20.glEnableVertexAttribArray(normLoc);GLES20.glEnableVertexAttribArray(colorLoc);GLES20.glVertexAttribPointer(posLoc,3,GLES20.GL_FLOAT,false,0,m.pos);GLES20.glVertexAttribPointer(normLoc,3,GLES20.GL_FLOAT,false,0,m.norm);GLES20.glVertexAttribPointer(colorLoc,4,GLES20.GL_FLOAT,false,0,m.col);GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,m.count);if(signalLoc>=0)GLES20.glDisableVertexAttribArray(signalLoc);GLES20.glDisableVertexAttribArray(posLoc);GLES20.glDisableVertexAttribArray(normLoc);GLES20.glDisableVertexAttribArray(colorLoc);}
         /** Kutunun içindeki yatay derinlik düzlemleri ve dikey kesit çizgileri. */
         private void drawInnerGrid(){
             if(innerGrid==null||gridCount==0)return;
@@ -145,14 +145,14 @@ public final class Volume4DView extends GLSurfaceView {
                 groundShell=buildGroundShell(AxisOverlayView.volumeExtentFor(d,displayRange));
                 return;
             }
-            DenseField dense=DenseField.from(d,44,smoothing);float posMax=0,negMax=0;for(int i=0;i<dense.value.length;i++)if(dense.valid[i]){float v=dense.value[i];if(v>posMax)posMax=v;if(-v>negMax)negMax=-v;}
+            DenseField dense=DenseField.from(d,72,smoothing);float posMax=0,negMax=0;for(int i=0;i<dense.value.length;i++)if(dense.valid[i]){float v=dense.value[i];if(v>posMax)posMax=v;if(-v>negMax)negMax=-v;}
             ArrayList<Mesh> out=new ArrayList<>();
             int n=Math.max(1,Math.min(6,layers));
             for(int li=0;li<n;li++){
                 float t=n==1?0f:li/(float)(n-1);
                 float level=threshold+(.86f-threshold)*t;
                 // Dış kütle saydam; merkez yoğun ve opak. Güçlü anomali içeride görünür.
-                float a=1f; // Tam dolu anomali yüzeyleri: dış katmanları da opak çiz.
+                float a=(n==1||li==n-1)?1f:(.16f+.16f*t); // Inner core opaque, outer shells translucent.
                 if(posMax>10.5f)out.add(buildIso(dense,d,true,posMax,level,a));
                 if(negMax>10.5f)out.add(buildIso(dense,d,false,negMax,level,a));
             }
@@ -164,9 +164,9 @@ public final class Volume4DView extends GLSurfaceView {
         }
 
         private Mesh buildIso(DenseField dense,ScanData source,boolean positive,float signMax,float levelFrac,float alpha){
-            final int NX=layers>=5?22:(layers>=3?26:30);
+            final int NX=layers>=5?32:(layers>=3?38:46);
             final int NY=NX;
-            final int NZ=layers>=5?17:(layers>=3?20:24);
+            final int NZ=layers>=5?25:(layers>=3?30:36);
             final float ZMAX=AxisOverlayView.volumeExtentFor(source,displayRange);
             final boolean realDepth=source.hasDepthData();
             final boolean modelReady=false; // No unverified model metre on axes
@@ -185,15 +185,12 @@ public final class Volume4DView extends GLSurfaceView {
 
             float iso=signMax*levelFrac;
             ArrayList<Float> pos=new ArrayList<>(),norm=new ArrayList<>();
-            for(int z=0;z<NZ-1;z++)for(int y=0;y<NY-1;y++)for(int x=0;x<NX-1;x++){
-                P[] p=new P[8];float[] v=new float[8];int q=0;
-                for(int dz=0;dz<=1;dz++)for(int dy=0;dy<=1;dy++)for(int dx=0;dx<=1;dx++){
-                    int xx=x+dx,yy=y+dy,zz=z+dz;
-                    float u=xx/(NX-1f),vv=yy/(NY-1f);
-                    float px=-1.12f+2.24f*u,py=1.02f-2.04f*vv;
-                    float pz=-ZMAX*zz/(NZ-1f);
-                    p[q]=new P(px,py,pz);
-
+            float[] field=new float[NX*NY*NZ];
+            P[] points=new P[field.length];
+            for(int zz=0;zz<NZ;zz++)for(int yy=0;yy<NY;yy++)for(int xx=0;xx<NX;xx++){
+                float u=xx/(NX-1f),vv=yy/(NY-1f);
+                float px=-1.12f+2.24f*u,py=1.02f-2.04f*vv,pz=-ZMAX*zz/(NZ-1f);
+                int idx=(zz*NY+yy)*NX+xx;points[idx]=new P(px,py,pz);
                     // XY anomali şiddeti
                     float raw=sampleDense(dense,u,vv);
                     float base=positive?Math.max(0f,raw):Math.max(0f,-raw);
@@ -222,16 +219,32 @@ public final class Volume4DView extends GLSurfaceView {
                     if(positive){
                         // Mineral benzeri zayif/orta pozitif alanlar 4D hacimde gereksiz yayilmasin.
                         // Guclu metal benzeri cekirdekler korunur; zayif genis alanlar bastirilir.
-                        if(bn<0.22f) shaped*=0.08f;
-                        else if(bn<0.34f) shaped*=0.18f;
-                        else if(bn<0.46f) shaped*=0.35f;
-                        else if(bn<0.58f) shaped*=0.55f;
+                        float soft=clamp((bn-.18f)/.43f,0f,1f);
+                        shaped*=.08f+.92f*soft*soft*(3f-2f*soft);
                     }
-                    v[q]=signMax*shaped*depthKernel*focusKernel;
-                    q++;
+                field[idx]=signMax*shaped*depthKernel*focusKernel;
+            }
+            final int[][] t={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
+            P[] p=new P[8];float[] values=new float[8];
+            for(int z=0;z<NZ-1;z++)for(int y=0;y<NY-1;y++)for(int x=0;x<NX-1;x++){
+                int q=0;float lo=Float.POSITIVE_INFINITY,hi=Float.NEGATIVE_INFINITY;
+                for(int dz=0;dz<=1;dz++)for(int dy=0;dy<=1;dy++)for(int dx=0;dx<=1;dx++){
+                    int idx=((z+dz)*NY+y+dy)*NX+x+dx;p[q]=points[idx];values[q]=field[idx];lo=Math.min(lo,values[q]);hi=Math.max(hi,values[q]);q++;
                 }
-                int[][] t={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
-                for(int[] a:t)polygoniseTet(p,v,a,iso,pos,norm);
+                if(lo>=iso||hi<iso)continue;
+                for(int[] tet:t)polygoniseTet(p,values,tet,iso,pos,norm);
+            }
+            // Smooth normals from the actual interpolated scalar field, not triangle facets.
+            for(int i=0;i<pos.size();i+=3){
+                float x=(pos.get(i)+1.12f)/2.24f*(NX-1),y=(1.02f-pos.get(i+1))/2.04f*(NY-1),z=-pos.get(i+2)/ZMAX*(NZ-1);
+                float gx=-(fieldAt(field,NX,NY,NZ,x+.6f,y,z)-fieldAt(field,NX,NY,NZ,x-.6f,y,z))*(NX-1)/2.24f;
+                float gy=(fieldAt(field,NX,NY,NZ,x,y+.6f,z)-fieldAt(field,NX,NY,NZ,x,y-.6f,z))*(NY-1)/2.04f;
+                float gz=(fieldAt(field,NX,NY,NZ,x,y,z+.6f)-fieldAt(field,NX,NY,NZ,x,y,z-.6f))*(NZ-1)/ZMAX;
+                float len=(float)Math.sqrt(gx*gx+gy*gy+gz*gz);
+                if(len>1e-6f){gx/=len;gy/=len;gz/=len;
+                    // Keep orientation consistent with the existing triangle winding for two-sided shader.
+                    if(gx*norm.get(i)+gy*norm.get(i+1)+gz*norm.get(i+2)<0){gx=-gx;gy=-gy;gz=-gz;}
+                    norm.set(i,gx);norm.set(i+1,gy);norm.set(i+2,gz);}
             }
             // FINAL: 4D yüzey tek renk değildir. 3D ile aynı ColorMaps paletini
             // her vertex'in gerçek XY ham anomali değerine uygular; yüzey opaktır.
@@ -253,6 +266,12 @@ public final class Volume4DView extends GLSurfaceView {
             return new Mesh(buffer(pos),buffer(norm),buffer(colors),buffer(signal),pos.size()/3,alpha);
         }
 
+        private static float fieldAt(float[] f,int nx,int ny,int nz,float x,float y,float z){
+            x=clamp(x,0,nx-1);y=clamp(y,0,ny-1);z=clamp(z,0,nz-1);
+            int x0=(int)x,y0=(int)y,z0=(int)z,x1=Math.min(nx-1,x0+1),y1=Math.min(ny-1,y0+1),z1=Math.min(nz-1,z0+1);
+            float a=lerp(lerp(f[(z0*ny+y0)*nx+x0],f[(z0*ny+y0)*nx+x1],x-x0),lerp(f[(z0*ny+y1)*nx+x0],f[(z0*ny+y1)*nx+x1],x-x0),y-y0);
+            float b=lerp(lerp(f[(z1*ny+y0)*nx+x0],f[(z1*ny+y0)*nx+x1],x-x0),lerp(f[(z1*ny+y1)*nx+x0],f[(z1*ny+y1)*nx+x1],x-x0),y-y0);return lerp(a,b,z-z0);
+        }
         private static float sampleDense(DenseField d,float u,float v){
             float gx=u*(d.w-1),gy=v*(d.h-1);
             int x0=(int)Math.floor(gx),y0=(int)Math.floor(gy),x1=Math.min(d.w-1,x0+1),y1=Math.min(d.h-1,y0+1);
@@ -329,29 +348,6 @@ public final class Volume4DView extends GLSurfaceView {
             innerGrid=buffer(lines);gridCount=lines.size()/3;
         }
         private static FloatBuffer buffer(ArrayList<Float>a){ByteBuffer b=ByteBuffer.allocateDirect(a.size()*4).order(ByteOrder.nativeOrder());FloatBuffer f=b.asFloatBuffer();for(Float v:a)f.put(v);f.position(0);return f;}
-        private static int shader(int type,String src){int s=GLES20.glCreateShader(type);GLES20.glShaderSource(s,src);GLES20.glCompileShader(s);return s;}private static int createProgram(String vs,String fs){int v=shader(GLES20.GL_VERTEX_SHADER,vs),f=shader(GLES20.GL_FRAGMENT_SHADER,fs),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,v);GLES20.glAttachShader(p,f);GLES20.glLinkProgram(p);return p;}
-        // Automatic photographic lighting. Object-space texture stays fixed during rotation.
-        // Contours use actual interpolated signed signal, not synthetic target outlines.
-        private static final String VS=
-            "attribute vec3 aPos;attribute vec3 aNorm;attribute vec4 aColor;attribute float aSignal;"+
-            "uniform mat4 uMVP;uniform mat4 uModel;varying vec3 vN;varying vec4 vColor;varying vec3 vP;varying float vSignal;"+
-            "void main(){vN=normalize(mat3(uModel)*aNorm);vColor=aColor;vP=aPos;vSignal=aSignal;gl_Position=uMVP*vec4(aPos,1.0);}";
-        private static final String FS=
-            "precision mediump float;varying vec3 vN;varying vec4 vColor;varying vec3 vP;varying float vSignal;uniform float uPhoto;"+
-            "void main(){if(uPhoto<0.5){gl_FragColor=vColor;return;}"+
-            "vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;"+
-            "vec3 L=normalize(vec3(-0.42,0.65,0.88));vec3 F=normalize(vec3(0.65,-0.2,0.55));"+
-            "float key=max(dot(n,L),0.0);float fill=max(dot(n,F),0.0);"+
-            "float light=0.48+0.53*key+0.19*fill;float rim=pow(1.0-abs(n.z),3.0)*0.09;"+
-            "float grain=sin(vP.x*43.0+sin(vP.y*27.0))*sin(vP.z*37.0+vP.y*19.0);"+
-            "float broad=sin(vP.x*8.0+vP.y*6.0+vP.z*9.0);"+
-            "vec3 linear=pow(clamp(vColor.rgb,0.0,1.0),vec3(2.2));"+
-            "linear*=max(0.2,light+rim+(uPhoto>1.5?0.075:0.025)*grain+0.025*broad);"+
-            "vec3 rgb=pow(clamp(linear,0.0,1.0),vec3(1.0/2.2));"+
-            "if(uPhoto<1.5){float a=abs(vSignal);float band=abs(fract(a*5.0+0.5)-0.5);"+
-            "float contour=(1.0-smoothstep(0.025,0.10,band))*smoothstep(0.12,0.22,a);"+
-            "rgb=mix(rgb,rgb*0.64,contour*0.70);}"+
-            "gl_FragColor=vec4(clamp(rgb,0.0,1.0),vColor.a);}";
         private static final class P{final float x,y,z;P(float x,float y,float z){this.x=x;this.y=y;this.z=z;}}
         private static final class Mesh{final FloatBuffer pos,norm,col,signal;final int count;final float opacity;Mesh(FloatBuffer p,FloatBuffer n,FloatBuffer c,FloatBuffer sig,int count,float opacity){pos=p;norm=n;col=c;signal=sig;this.count=count;this.opacity=opacity;}}
     }

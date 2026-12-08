@@ -294,9 +294,9 @@ public final class AnalysisActivity extends Activity {
         CheckBox grid=new CheckBox(this);grid.setText("3D ızgara / 4D çerçeve");grid.setTextColor(Color.WHITE);grid.setChecked(Prefs.grid(this));
         panel.addView(smooth);panel.addView(grid);
 
-        TextView opacityTitle=Ui.text(this,String.format(Locale.US,"Doğal zemin görünürlüğü: %d",Math.round(Prefs.groundOpacity(this)*100)),13,Color.WHITE);
+        TextView opacityTitle=Ui.text(this,String.format(Locale.US,"Temsili zemin dokusu: %d",Math.round(Prefs.groundOpacity(this)*100)),13,Color.WHITE);
         SeekBar opacitySeek=new SeekBar(this);opacitySeek.setMax(33);opacitySeek.setProgress(Math.round((Prefs.groundOpacity(this)-.02f)*100f));
-        opacitySeek.setOnSeekBarChangeListener(simple(v->opacityTitle.setText("Doğal zemin görünürlüğü: %"+(v+2))));
+        opacitySeek.setOnSeekBarChangeListener(simple(v->opacityTitle.setText("Temsili zemin dokusu: %"+(v+2))));
         panel.addView(opacityTitle);panel.addView(opacitySeek);
         TextView sharpTitle=Ui.text(this,String.format(Locale.US,"Anomali keskinliği: %.1fx",Prefs.anomalySharpness(this)),13,Color.WHITE);
         SeekBar sharpSeek=new SeekBar(this);sharpSeek.setMax(18);sharpSeek.setProgress(Math.round((Prefs.anomalySharpness(this)-.70f)*10f));
@@ -353,6 +353,13 @@ public final class AnalysisActivity extends Activity {
         if(mode4Button!=null){mode4Button.setTextColor(is4d?Color.BLACK:Color.WHITE);mode4Button.setBackground(Ui.bg(is4d?Color.rgb(35,214,176):Color.rgb(23,42,54),10,this));}
     }
 
+    private void addPhotoLegend(){
+        TextView note=Ui.text(this,"Fotoğrafik temsil • Doku/katman ölçüm değildir",10,Color.WHITE);
+        note.setBackgroundColor(Color.argb(170,10,20,28));
+        note.setPadding(6,3,6,3);note.setClickable(false);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,FrameLayout.LayoutParams.WRAP_CONTENT,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);
+        host.addView(note,lp);
+    }
     private void showSurface(){
         remoteView("VIEW_3D");
         if(surface!=null)surface.onPause();if(volume4d!=null)volume4d.onPause();
@@ -366,6 +373,7 @@ public final class AnalysisActivity extends Activity {
         currentAxes=ax;applyModelToScene();
         applyDisplayRange();
         host.addView(ax,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT));
+        addPhotoLegend();
         volume4d=null;isoControls.setVisibility(View.GONE);styleModeButtons(false);
         if(levelSeek!=null){float md=visualData==null?0f:visualData.maxDepthMeters();levelSeek.setProgress(md<=0f?0:Math.round((depthSliceMeters/md)*100f));updateDepthLabel();}
     }
@@ -388,6 +396,7 @@ public final class AnalysisActivity extends Activity {
         currentAxes=ax;applyModelToScene();
         applyDisplayRange();
         host.addView(ax,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT));
+        addPhotoLegend();
         surface=null;isoControls.setVisibility(View.VISIBLE);styleModeButtons(true);
         if(levelSeek!=null){float md=visualData==null?0f:visualData.maxDepthMeters();
             levelSeek.setProgress(md<=0f?0:Math.round((depthSliceMeters/md)*100f));updateDepthLabel();}
